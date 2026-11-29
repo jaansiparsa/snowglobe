@@ -22,6 +22,7 @@ export function createGlass() {
     uniforms: {
       tInterior: { value: null },
       tDepth: { value: null },
+      tSnow: { value: null },
       uProj: { value: new THREE.Matrix4() },
       uNear: { value: 0.1 },
       uFar: { value: 100 },
@@ -42,10 +43,11 @@ export function createGlass() {
   return mesh;
 }
 
-export function updateGlass(mesh, camera, interiorRT) {
+export function updateGlass(mesh, camera, interiorRT, snowRT) {
   const u = mesh.material.uniforms;
   u.tInterior.value = interiorRT.texture;
   u.tDepth.value = interiorRT.depthTexture;
+  u.tSnow.value = snowRT.texture;
   u.uProj.value.copy(camera.projectionMatrix);
   u.uNear.value = camera.near;
   u.uFar.value = camera.far;

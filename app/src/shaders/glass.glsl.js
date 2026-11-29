@@ -15,6 +15,7 @@ export const glassFrag = /* glsl */ `
 #include <packing>
 uniform sampler2D tInterior;
 uniform sampler2D tDepth;
+uniform sampler2D tSnow;
 uniform mat4 uProj;
 uniform float uNear, uFar;
 uniform vec3 uCenter;
@@ -91,10 +92,16 @@ vec3 traceWater(vec3 p, vec3 d, float nWater, float nGlass, out float travelled)
     prevT = t;
   }
   vec3 back = exitColor(p + d * tExit, d, nWater, nGlass);
-  if (tHit < 0.0) { travelled = tExit; return back; }
+  if (tHit < 0.0) {
+    travelled = tExit;
+    vec4 bs = texture2D(tSnow, toUv(p + d * tExit));
+    return mix(back, bs.rgb, bs.a);
+  }
   travelled = tHit;
   vec4 c = texture2D(tInterior, toUv(p + d * tHit));
-  return c.rgb + (1.0 - c.a) * back;
+  vec3 surf = c.rgb + (1.0 - c.a) * back;
+  vec4 s = texture2D(tSnow, toUv(p + d * tHit));
+  return mix(surf, s.rgb, s.a);
 }
 
 void main(){
@@ -143,6 +150,7 @@ void main(){
     }
     col = mix(refr, refl, F);
   }
+
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

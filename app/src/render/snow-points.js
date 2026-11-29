@@ -8,6 +8,7 @@ export class SnowPoints {
     this.material = new THREE.ShaderMaterial({
       vertexShader: pointsVert, fragmentShader: pointsFrag,
       uniforms: { uPos: { value: null }, uSize: { value: 0.011 }, uScale: { value: 800 } },
+      depthWrite: false,
     });
     this.object = new THREE.Points(new THREE.BufferGeometry(), this.material);
     this.object.frustumCulled = false;

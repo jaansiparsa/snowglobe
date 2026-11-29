@@ -12,6 +12,8 @@ export const GLOBE = {
 
 // Render layer for everything inside the water (drawn in the interior pass).
 export const INTERIOR_LAYER = 1;
+// Render layer for the snow flakes (drawn in their own pass, composited by the glass).
+export const SNOW_LAYER = 2;
 
 export function floorY(x, z) {
   return GLOBE.FLOOR_BASE + GLOBE.FLOOR_BUMP * Math.exp(-(x * x + z * z) * GLOBE.FLOOR_FALLOFF);
