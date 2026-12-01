@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snowcase: CS184 Final Report</title>
+<meta name="description" content="CS184/284A Fall 2026 final report. Snowcase: a real-time snow globe in the browser with custom glass refraction, GPU snow, curl-noise water, and image, mesh, and Gaussian-splat subjects.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="report">
+<div class="wrap">
+
+  <header id="top">
+    <p class="kicker">CS184 / 284A · Fall 2026 · Final Report</p>
+    <h1>Snowcase</h1>
+    <p class="standfirst">Jaansi Parsa, Pranav Kannepalli, Adam Hacker, Katia Jacoby</p>
+    <nav class="deliverables" aria-label="Final deliverables">
+      <a href="https://drive.google.com/file/d/1qIGYRXHk4i0cCX6k3p1evU1GuJFC4oF4/view?usp=sharing" data-url="drive.google.com/file/d/…">
+        <span class="dl-label">Video</span>
+        <span class="dl-title">Final video ↗</span>
+      </a>
+      <a href="https://docs.google.com/presentation/d/1NgJo14dZJcX0S6RwAjk4t6iEYzaRbUm9/edit?usp=sharing" data-url="docs.google.com/presentation/d/…">
+        <span class="dl-label">Slides</span>
+        <span class="dl-title">Final slides ↗</span>
+      </a>
+      <a href="app/" data-url="jaansiparsa.github.io/snowglobe/app/">
+        <span class="dl-label">Demo</span>
+        <span class="dl-title">Live in the browser →</span>
+      </a>
+    </nav>
+    <nav class="masthead-meta">
+      <span>Final report</span>
+      <a href="#abstract">Abstract</a>
+      <a href="#approach">Technical approach</a>
+      <a href="#results">Results</a>
+      <a href="#references">References</a>
+      <a href="#contributions">Contributions</a>
+      <a href="index.html">Proposal</a>
+      <a href="milestone.html">Milestone</a>
+      <a href="https://github.com/jaansiparsa/snowglobe">Repository ↗</a>
+    </nav>
+  </header>
+
+  <section id="abstract">
+    <h2>Abstract</h2>
+    <p>Snowcase is a snow globe that runs live in the browser. Simply drop in a photo, a sketch, a textured 3D model, or a Gaussian-splat capture, then shake the globe with your mouse or your phone and watch the snow kick up and settle. Three technical components we added (mostly from scratch):</p>
+    <ul>
+      <li>the glass refracts the subject twice with our own Snell-and-Fresnel shader</li>
+      <li>the snow is a GPU particle system in ping-pong float textures</li>
+      <li>the water is a divergence-free curl-noise field the flakes ride along with</li>
+    </ul>
+    <p>Additionally, on an M1 Pro it holds well over 180 fps with 262,144 flakes, which is 60&times; our original target (we used the nifty GLSL parallelization from HW 4!). This report covers how each piece works, the refraction and compositing bugs we hit and fixed, and what we learned about where a screen-space approach pays off and where it breaks down.</p>
+  </section>
+
+  <section id="approach">
+    <h2>Technical approach</h2>
+
+    <p>We built on <a href="https://threejs.org/">Three.js</a> and WebGL2 for the scene graph, camera, and render targets, and wrote everything else as GLSL. We drew the frame in passes: an <em>interior pass</em> rendered whatever was inside the globe (the subject and its depth) into an off-screen target, a <em>snow pass</em> drew the flakes, and a final <em>glass pass</em> ray-marched through the dome and water and composited the result. Splitting the work this way let the glass treat the interior as a simple solid surface, which mattered for the bugs below.</p>
+
+    <h3>Glass refraction</h3>
+    <p>Instead of Three.js's transmission material, we intersected the exact sphere analytically and bent each ray twice with Snell's law: air into glass at an index of refraction around 1.5, then glass into water around 1.33. Schlick's approximation gave the Fresnel term for the reflections at the rim, and Beer&ndash;Lambert absorption tinted the ray as it travelled through the glass and the water, so the subject read as sitting in a faintly colored liquid.</p>
+    <p>To find what the bent ray hit, we marched it in screen space against the interior pass's depth buffer: at each step we compared the ray's view-space depth to the stored scene depth at the same screen position, and when the sign flipped we refined the crossing with a few bisection steps. Rays that hit nothing left through the back of the sphere, refracting twice more. This was the real-time, screen-space counterpart to the offline refraction in <em>Physically Based Rendering</em>. The tradeoff for this real-time marched pass that ran every frame was exact refraction.</p>
+
+    <h3>GPU snow</h3>
+    <p>Each flake's position and velocity lived in float textures that we ping-ponged every frame: the simulation read one pair and wrote the next. Flakes felt gravity minus a little buoyancy, dragged toward the local water velocity, and took an inertial push when the globe accelerated. We integrated the drag with the exact exponential solution <code>v = v<sub>target</sub> + (v &minus; v<sub>target</sub>)&middot;e<sup>&minus;k&middot;dt</sup></code> rather than a forward Euler step, so the snow stayed stable at any frame rate. Flakes bounced off the inside of the glass and stuck to the floor, and a shake threw them back up.</p>
+
+    <h3>Curl-noise water</h3>
+    <p>The water was the curl of a simplex-noise potential field, which is divergence-free by construction, so the flow swirled without sources or sinks (Bridson et al., 2007). A boundary ramp kept the flow running along the glass instead of through it. Shaking added a lagging slosh and extra turbulence that decayed over a few seconds, so the globe kept stirring after you let go.</p>
+
+    <h3>Shaking the globe</h3>
+    <p>On a desktop the globe followed the mouse on a spring and wobbled when you released it, feeding that motion into the inertial force on the snow and the slosh in the water. On a phone, the accelerometer drove the same shake through the DeviceMotion API, behind the iOS permission prompt that a tap unlocks.</p>
+
+    <h3>Subjects: images, meshes, and splats</h3>
+    <p>The simplest subject was a flat image card; transparent PNGs became cut-outs. Our proposal's stretch goal was Gaussian-splat subjects, so you could drop a real captured object into the globe as 3D. That worked-- a splat scene loaded into the interior pass and the glass refracted and tinted it-- but a splat is a cloud of translucent blobs with no solid surface, and our glass found the subject by ray-marching a depth buffer. With nothing solid to march against, the subject looked straight through to the background, so we fit a rough bounding shape around the splat to give the ray something to hit. Textured glTF meshes avoided that entirely: they are real geometry, so they wrote real depth, the glass refracted them, and the snow settled behind them with the correct silhouette, all with less code. We kept both, as a small gallery plus a drop-your-own option. The tradeoff is that a mesh reads as CGI rather than a photograph-turned-3D.</p>
+
+    <h3>Problems encountered</h3>
+    <p>Getting meshes to look right took a few iterations. The first issue was color: snow drawn in the interior pass punched grey holes through a bright subject, because the ray march stepped over the thin flakes and read the background behind them. We fixed this by moving the snow into its own pass that composited after the glass. The harder bug was the march itself. A bright mesh threw radial streaks: as a ray passed beside the subject, its screen-space path swept across the subject's edge in the depth buffer and incorrectly counted it as a hit, which smeared a bright edge outward. We fixed this by rejecting a crossing when the sampled depth jumped in a single step, which meant the ray had swept over a silhouette instead of approaching a surface. A smaller issue was that orbiting the camera was bound to a right-drag that is awkward on a trackpad, so we added a Spin button that rotated the subject on its own.</p>
+
+    <h3>Lessons learned</h3>
+    <p>The biggest lesson was that the pass structure <em>is</em> the design. Once the snow had its own pass, the interior march could be a plain solid-surface test with a one-step continuity guard, and two separate bugs disappeared at once. We also learned where screen-space refraction earns its keep and where it does not: it is cheap and convincing for a solid, opaque subject, but it has no information about anything it cannot see in the depth buffer, which is exactly why splats needed a proxy and why a thin silhouette rim is the honest cost of the method. Finally, profiling corrected our intuition about cost-- the snow we worried about is nearly free, and the 64-step glass march is what dominates the frame.</p>
+  </section>
+
+  <section id="results">
+    <h2>Results</h2>
+
+    <p>The globe's water acts as a ball lens: it magnifies the subject about 1.4&times;, squeezes the floor into a thin band, and adds a Fresnel rim.</p>
+    <div class="figs">
+      <figure><img src="assets/milestone/norefract.jpg" alt="Globe rendered with refraction turned off"><figcaption>Refraction off</figcaption></figure>
+      <figure><img src="assets/milestone/full.jpg" alt="Same globe with full glass and water optics"><figcaption>Full optics</figcaption></figure>
+      <figure><img src="assets/milestone/shake.jpg" alt="Globe mid-shake with snow swirling"><figcaption>Mid-shake</figcaption></figure>
+      <figure><img src="assets/milestone/cottage.jpg" alt="Globe with a cottage sketch inside"><figcaption>Image subject</figcaption></figure>
+    </div>
+
+    <p>Three kinds of subject, and the before/after of the streak fix on a textured mesh:</p>
+    <div class="figs">
+      <figure><img src="assets/milestone/subject-splat.jpg" alt="A Gaussian-splat sneaker inside the globe"><figcaption>Gaussian splat-- note the ray-march rings</figcaption></figure>
+      <figure><img src="assets/milestone/subject-mesh.jpg" alt="A textured helmet mesh inside the globe"><figcaption>Textured mesh-- clean silhouette</figcaption></figure>
+      <figure><img src="assets/milestone/subject-duck-streaks.jpg" alt="A rubber-duck mesh with radial streaks around it"><figcaption>Mesh before the fix-- radial streaks</figcaption></figure>
+      <figure><img src="assets/milestone/subject-duck.jpg" alt="A textured rubber-duck mesh inside the globe"><figcaption>Same mesh after the streak fix</figcaption></figure>
+    </div>
+    <figure style="margin:1.5rem auto 0;max-width:480px">
+      <img src="assets/milestone/duck-spin.gif" alt="A rubber-duck mesh spinning inside the globe" style="width:100%;display:block;border-radius:10px">
+      <figcaption>Spinning a mesh subject so you can see it in 3D, glass and snow included.</figcaption>
+    </figure>
+
+    <h3>Performance</h3>
+    <p>Our benchmark times each pass without vsync, running 20 iterations, syncing with a one-pixel readback, and keeping the best of 3. Test setup: Apple M1 Pro, Chrome, a 2400&times;1600 buffer, snow at full turbulence.</p>
+    <table class="results">
+      <tr><th>Flakes</th><th>Snow sim</th><th>Interior</th><th>Glass</th><th>Frame</th><th>FPS</th></tr>
+      <tr><td>4,096</td><td>0.26 ms</td><td>0.31 ms</td><td>3.9 ms</td><td>4.1 ms</td><td>246</td></tr>
+      <tr><td>16,384</td><td>0.26 ms</td><td>0.36 ms</td><td>3.9 ms</td><td>3.8 ms</td><td>264</td></tr>
+      <tr><td>65,536</td><td>0.56 ms</td><td>0.50 ms</td><td>4.2 ms</td><td>4.5 ms</td><td>221</td></tr>
+      <tr><td>262,144</td><td>1.1 ms</td><td>1.4 ms</td><td>3.5 ms</td><td>5.6 ms</td><td>180</td></tr>
+    </table>
+    <p>Even at 262,144 flakes-- 60&times; our target-- the globe runs at 180 fps. The snow is cheap; the glass ray march is the pass that dominates the frame at every flake count, so that is the one worth optimizing next.</p>
+  </section>
+
+  <section id="references">
+    <h2>References</h2>
+    <ul>
+      <li>Pharr, Jakob &amp; Humphreys, <em>Physically Based Rendering: From Theory to Implementation</em>. Refraction, Fresnel, and transmission. <a href="https://pbr-book.org/">pbr-book.org</a></li>
+      <li>Bridson, Hourihan &amp; Nordenstam, &ldquo;Curl-Noise for Procedural Fluid Flow,&rdquo; SIGGRAPH 2007. The divergence-free swirling field driving the water.</li>
+      <li>Schlick, &ldquo;An Inexpensive BRDF Model for Physically-based Rendering,&rdquo; Eurographics 1994. The Fresnel approximation used at the glass rim.</li>
+      <li>Kerbl, Kopanas, Leimk&uuml;hler &amp; Drettakis, &ldquo;3D Gaussian Splatting for Real-Time Radiance Field Rendering,&rdquo; SIGGRAPH 2023. <a href="https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/">project page</a></li>
+      <li>mkkellogg, <a href="https://github.com/mkkellogg/GaussianSplats3D">GaussianSplats3D</a>. The splat renderer we load splat subjects through.</li>
+      <li>Khronos Group, <a href="https://github.com/KhronosGroup/glTF-Sample-Assets">glTF Sample Assets</a>. The textured meshes in the subject gallery.</li>
+      <li>Three.js. Scene graph, camera, render targets, and the glTF loader. <a href="https://threejs.org/docs/">threejs.org/docs</a></li>
+    </ul>
+  </section>
+
+  <section id="contributions">
+    <h2>Contributions from each team member</h2>
+    <ul>
+      <li><strong>Jaansi Parsa</strong>-- debugged the ray march for snow rendering and built the v2 snow rendering pass, added 3D object subjects in the globe (Gaussian splats and textured meshes), wrote the technical report, and consolidated everyone's input to create the proposal and milestone slides.</li>
+      <li><strong>Pranav Kannepalli</strong>-- built the initial snow globe end to end: the Three.js scene and multi-pass pipeline, the custom glass refraction shader (double Snell refraction, Schlick Fresnel, Beer&ndash;Lambert absorption), the v1 GPU snow particle system in GLSL, the curl-noise water, and the mouse and device-motion shake.</li>
+      <li><strong>Adam Hacker</strong>-- [describe contribution].</li>
+      <li><strong>Katia Jacoby</strong>-- [describe contribution].</li>
+    </ul>
+  </section>
+
+  <footer>
+    <span>CS184 / 284A · Fall 2026 · Final Report</span>
+    <a href="#top">Back to top ↑</a>
+  </footer>
+
+</div>
+</body>
+</html>
