@@ -35,6 +35,7 @@
       <span>Milestone</span>
       <a href="#done">Progress</a>
       <a href="#results">Results</a>
+      <a href="#subjects">Subjects</a>
       <a href="#plan">Updated plan</a>
       <a href="index.html">Proposal</a>
       <a href="https://github.com/jaansiparsa/snowglobe">Repository ↗</a>
@@ -70,6 +71,23 @@
       <tr><td>262,144</td><td>1.1 ms</td><td>1.4 ms</td><td>3.5 ms</td><td>5.6 ms</td><td>180</td></tr>
     </table>
     <p>Even 262K flakes, 60x our target, run at 180 fps. The snow is cheap. The 64-step glass ray march takes most of the frame at every flake count, so that is the pass to optimize.</p>
+  </section>
+
+  <section id="subjects">
+    <h2>Subjects: splats and meshes</h2>
+    <p>Our week-4 stretch goal was Gaussian-splat subjects, so you could drop a real captured object into the globe as 3D instead of a flat image. It worked: a splat scene loads into the interior pass, and the glass refracts and tints it like any other subject. The catch is that a splat is really just a cloud of translucent blobs with no solid surface, and our glass finds the subject by ray-marching a depth buffer. With nothing solid to march against, the subject basically disappeared — the glass looked straight through it to the background. We got it back by fitting a rough bounding shape around the splat so the ray had something to hit, but even then the march left faint rings around the edges.</p>
+    <p>So we started thinking about other ways to put a 3D object in the globe, and textured meshes (ordinary glTF models) turned out to be the easier fit. They're real geometry, so they write real depth: the glass refracts them and the snow settles behind them with the correct silhouette, and it took less code than the splat path. The tradeoff is that they look less like a photograph-turned-3D and more like CGI (even though there are good models now that can turn an image into a mesh). We decided to keep the option to pick from a gallery of meshes or splats, or drop your own in. If we have time, the next steps would be to add the capability to turn a regular uploaded 2D photo into a 3D mesh through a hosted image-to-3D model. The main extra step with this is finding an API key with a hosted model (maybe Trellis/Hunyuan) on Replicate and deploying that key into our web app.</p>
+    <p>Getting meshes to look right took a few iterations. There was first an issue where snow drawn in the interior pass punched grey holes through a bright subject, because the ray march stepped over the thin flakes and read the background behind them. To fix this, we moved the snow into its own pass that composited after the glass. The harder bug was the march itself. A bright mesh threw radial streaks: as a ray passed beside the subject, its screen-space path swept across the subject's edge in the depth buffer and incorrectly counted it as a hit, which smeared a bright edge outwards. We fixed this by rejecting a crossing when the sampled depth jumped in a single step, which meant the ray had swept over a silhouette instead of approaching a surface.</p>
+    <div class="figs">
+      <figure><img src="assets/milestone/subject-splat.jpg" alt="A Gaussian-splat sneaker inside the globe"><figcaption>Gaussian splat — note the ray-march rings</figcaption></figure>
+      <figure><img src="assets/milestone/subject-mesh.jpg" alt="A textured helmet mesh inside the globe"><figcaption>Textured mesh — clean silhouette</figcaption></figure>
+      <figure><img src="assets/milestone/subject-duck-streaks.jpg" alt="A rubber-duck mesh with radial streaks around it"><figcaption>Mesh before the fix — radial streaks</figcaption></figure>
+      <figure><img src="assets/milestone/subject-duck.jpg" alt="A textured rubber-duck mesh inside the globe"><figcaption>Same mesh after the streak fix</figcaption></figure>
+    </div>
+    <figure style="margin:1.5rem auto 0;max-width:480px">
+      <img src="assets/milestone/duck-spin.gif" alt="A rubber-duck mesh spinning inside the globe" style="width:100%;display:block;border-radius:10px">
+      <figcaption>Spinning a mesh subject so you can see it in 3D, glass and snow included.</figcaption>
+    </figure>
   </section>
 
   <section id="reflection">
