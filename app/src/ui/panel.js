@@ -5,15 +5,49 @@ import { renderBenchTable } from './bench-table.js';
 
 const $ = (id) => document.getElementById(id);
 
+// A small curated gallery. The helmet is bundled; the rest stream from the
+// Khronos sample-asset repo (CORS-enabled), so the repo stays lean.
+const GLTF = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models';
+const MODELS = [
+  { name: 'Helmet', url: 'assets/samples/DamagedHelmet.glb' },
+  { name: 'Duck', url: `${GLTF}/Duck/glTF-Binary/Duck.glb` },
+  { name: 'Avocado', url: `${GLTF}/Avocado/glTF-Binary/Avocado.glb` },
+  { name: 'Bottle', url: `${GLTF}/WaterBottle/glTF-Binary/WaterBottle.glb` },
+  { name: 'Lantern', url: `${GLTF}/Lantern/glTF-Binary/Lantern.glb` },
+];
+
+const isModel = (f) => /\.(glb|gltf)$/i.test(f.name);
+
 function bindSubject(app) {
+  // Image card presets return to the flat-card subject.
   document.querySelectorAll('[data-preset]').forEach((b) =>
-    b.addEventListener('click', () => app.subject.setPreset(b.dataset.preset)));
-  $('file').addEventListener('change', (e) => e.target.files[0] && app.subject.setFile(e.target.files[0]));
+    b.addEventListener('click', () => { app.showSubjectCard(); app.subject.setPreset(b.dataset.preset); }));
+  $('file').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (f) { app.showSubjectCard(); app.subject.setFile(f); }
+  });
+
+  // 3D model gallery + bring-your-own .glb.
+  const host = $('models');
+  MODELS.forEach((m) => {
+    const b = document.createElement('button');
+    b.textContent = m.name;
+    b.addEventListener('click', () => app.setSubjectMesh(m.url));
+    host.appendChild(b);
+  });
+  $('glb').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (f) app.setSubjectMesh(URL.createObjectURL(f));
+  });
+
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
-    const f = [...e.dataTransfer.files].find((f) => f.type.startsWith('image/'));
-    if (f) app.subject.setFile(f);
+    const files = [...e.dataTransfer.files];
+    const model = files.find(isModel);
+    if (model) { app.setSubjectMesh(URL.createObjectURL(model)); return; }
+    const img = files.find((f) => f.type.startsWith('image/'));
+    if (img) { app.showSubjectCard(); app.subject.setFile(img); }
   });
 }
 
@@ -25,6 +59,17 @@ function bindSnow(app) {
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); app.shake.shake(); }
   });
+}
+
+function bindSpin(app) {
+  const btn = $('spin');
+  const sync = () => { btn.textContent = app.controls.autoRotate ? 'Spinning' : 'Spin'; };
+  btn.addEventListener('click', () => {
+    app.controls.autoRotate = !app.controls.autoRotate;
+    app.controls.autoRotateSpeed = 1.5;
+    sync();
+  });
+  sync();
 }
 
 function bindGlass(app) {
@@ -75,6 +120,7 @@ function applyUrlParams(app) {
 export function bindPanel(app) {
   bindSubject(app);
   bindSnow(app);
+  bindSpin(app);
   bindGlass(app);
   bindMotion(app);
   bindBenchmark(app);

@@ -66,20 +66,23 @@ vec3 exitColor(vec3 p, vec3 d, float nWater, float nGlass){
 vec3 traceWater(vec3 p, vec3 d, float nWater, float nGlass, out float travelled){
   float tExit = max(sphereHit(p, d, uRin).y, 0.0);
   const int N = 64;
-  float prevT = 0.0, tHit = -1.0;
-  // depth tolerance: at least one step, so we cannot jump over a surface,
-  // but small enough that rays passing just behind a snowflake do not smear it
-  float thick = max(uThickness, 1.5 * tExit / float(N));
+  float prevT = 0.0, tHit = -1.0, prevDiff = 1.0;
+  float prevSz = sceneZ(toUv(p));
   for (int i = 1; i <= N; i++) {
     float t = tExit * float(i) / float(N);
     vec3 q = p + d * t;
     vec2 uv = toUv(q);
     if (offscreen(uv)) break;
-    float sz = sceneZ(uv), qz = viewZ(q);
-    // crossing test: this sample is just behind the surface and the previous
-    // sample (at the same screen position) was in front of it
-    bool wasFront = viewZ(p + d * prevT) >= sz;
-    if (qz < sz && sz - qz < thick && wasFront) {
+    // diff < 0 once the ray is behind the stored surface; a front -> behind
+    // flip is the first solid we cross. Count it only where the sampled depth
+    // is locally continuous (abs(sz - prevSz) small): a large one-step jump
+    // means the ray swept over a silhouette edge in screen space, and
+    // registering a hit there smears bright subjects into radial streaks.
+    // Sampling ray and surface depth at the same screen position keeps the
+    // sign change clean on tilted surfaces.
+    float sz = sceneZ(uv);
+    float diff = viewZ(q) - sz;
+    if (diff < 0.0 && prevDiff >= 0.0 && abs(sz - prevSz) < 2.0) {
       float a = prevT, b = t;                         // refine by bisection
       for (int j = 0; j < 6; j++) {
         float m = 0.5 * (a + b);
@@ -89,6 +92,8 @@ vec3 traceWater(vec3 p, vec3 d, float nWater, float nGlass, out float travelled)
       tHit = b;
       break;
     }
+    prevDiff = diff;
+    prevSz = sz;
     prevT = t;
   }
   vec3 back = exitColor(p + d * tExit, d, nWater, nGlass);
