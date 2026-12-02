@@ -38,6 +38,11 @@
       <div class="row" id="models"></div>
       <label class="btn">Your .glb…<input id="glb" type="file" accept=".glb,.gltf,model/gltf-binary" hidden></label>
       <p class="note">Or drop a .glb / .gltf file to drop a textured 3D model into the globe.</p>
+      <h2>Photo to 3D</h2>
+      <label class="btn">Make 3D from photo…<input id="img3d" type="file" accept="image/*" hidden></label>
+      <label id="img3dKeyRow" hidden>API key <input id="img3dKey" type="password" autocomplete="off"></label>
+      <p class="note" id="img3dStatus">Turns one photo into a textured 3D model (TRELLIS). Takes a few minutes. Works best on a single object on a plain background.</p>
+      <a id="img3dSave" class="note" hidden download="snowcase-model.glb">Save this .glb</a>
     </section>
     <section>
       <h2>Snow</h2>

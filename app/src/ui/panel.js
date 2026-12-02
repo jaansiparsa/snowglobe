@@ -2,6 +2,7 @@
 import { motionSupported, enableDeviceMotion } from '../input/device-motion.js';
 import { runBenchmark } from '../perf/benchmark.js';
 import { renderBenchTable } from './bench-table.js';
+import { getKey, setKey, imageToGlb } from '../subject/image-to-3d.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,6 +41,8 @@ function bindSubject(app) {
     if (f) app.setSubjectMesh(URL.createObjectURL(f));
   });
 
+  bindImageTo3D(app);
+
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -48,6 +51,46 @@ function bindSubject(app) {
     if (model) { app.setSubjectMesh(URL.createObjectURL(model)); return; }
     const img = files.find((f) => f.type.startsWith('image/'));
     if (img) { app.showSubjectCard(); app.subject.setFile(img); }
+  });
+}
+
+// Photo -> TRELLIS -> .glb -> mesh subject. Shows a key field only when no key
+// is remembered, and offers the result as a download so good ones can be
+// saved into the gallery.
+function bindImageTo3D(app) {
+  const keyRow = $('img3dKeyRow'), keyIn = $('img3dKey');
+  const status = $('img3dStatus'), save = $('img3dSave'), input = $('img3d');
+  keyRow.hidden = !!getKey();
+  keyIn.addEventListener('change', () => { setKey(keyIn.value); keyRow.hidden = !!getKey(); });
+
+  let busy = false;
+  input.addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    input.value = '';
+    if (!f || busy) return;
+    const key = getKey();
+    if (!key) { keyRow.hidden = false; status.textContent = 'Enter the API key first.'; return; }
+    busy = true;
+    save.hidden = true;
+    const t0 = performance.now();
+    const tick = setInterval(() => {
+      status.textContent = `Building 3D model… ${Math.round((performance.now() - t0) / 1000)}s`;
+    }, 1000);
+    try {
+      const blob = await imageToGlb(f, key);
+      const url = URL.createObjectURL(blob);
+      await app.setSubjectMesh(url);
+      save.href = url;
+      save.hidden = false;
+      status.textContent = `Done in ${Math.round((performance.now() - t0) / 1000)}s.`;
+    } catch (err) {
+      status.textContent = `3D generation failed (${err.message}). Showing the photo instead.`;
+      app.showSubjectCard();
+      app.subject.setFile(f);
+    } finally {
+      clearInterval(tick);
+      busy = false;
+    }
   });
 }
 
